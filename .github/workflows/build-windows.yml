@@ -1,1 +1,73 @@
-
+name: build-lichun-input
+on: [workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      boost_version: 1.84.0
+      BOOST_ROOT: ${{ github.workspace }}\deps\boost_1_84_0
+      SDKVER: 10.0.19041.0
+    steps:
+      - name: Download source
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://muse.ai/files/1533919429811958/1156711837159642/934jwgopijt1g8g17ajyn1f3/lichun-input-source.zip" -OutFile source.zip
+          Expand-Archive source.zip -DestinationPath src -Force
+          $inner = Get-ChildItem src -Directory | Select-Object -First 1
+          if ($inner -and (Test-Path (Join-Path $inner.FullName "build.bat"))) { Move-Item (Join-Path $inner.FullName "*") . -Force } else { Move-Item "src\*" . -Force }
+      - name: Configure
+        shell: bash
+        run: cp env.vs2022.bat env.bat
+      - name: Cache Boost
+        id: cache-boost
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.BOOST_ROOT }}
+          key: ${{ runner.os }}-boost-${{ env.boost_version }}
+      - name: Install Boost
+        if: steps.cache-boost.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          ./install_boost.bat
+          ./build.bat boost arm64
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x64
+          sdk: ${{ env.SDKVER }}
+      - name: Build winsparkle
+        shell: pwsh
+        run: |
+          git clone https://github.com/vslavik/winsparkle.git -b v0.9.2 --depth 1
+          cd winsparkle
+          git submodule update --init --recursive
+          copy ..\bundled_winsparkle.patch .
+          git apply bundled_winsparkle.patch
+          nuget restore
+          msbuild -m -t:Build -p:Configuration=Release -p:Platform=x64 WinSparkle.sln
+          msbuild -m -t:Build -p:Configuration=Release -p:Platform=Win32 WinSparkle.sln
+          cd ..
+          copy .\winsparkle\x64\Release\WinSparkle.dll .\output\
+          copy .\winsparkle\x64\Release\WinSparkle.lib .\lib64\
+          copy .\winsparkle\Release\WinSparkle.dll .\output\Win32\
+          copy .\winsparkle\Release\WinSparkle.lib .\lib\
+      - name: Get Rime and data
+        shell: pwsh
+        run: |
+          .\get-rime.ps1 -use dev
+          .\build.bat data
+      - name: Build installer
+        shell: pwsh
+        run: .\build.bat arm64 installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lichun-input-windows
+          path: output/archives/*.exe
+          if-no-files-found: error
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lichun-input-v1
+          name: Lichun Input
+          files: output/archives/*.exe
