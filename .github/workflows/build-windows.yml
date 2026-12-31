@@ -14,7 +14,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri "https://muse.ai/files/1533919429811958/1156711837159642/934jwgopijt1g8g17ajyn1f3/lichun-input-source.zip" -OutFile source.zip
+          Invoke-WebRequest -Uri "https://muse.ai/files/1533919429811958/1649658139820808/nzx4riwo0v59u1y3njbwn9c7/lichun-input-source.zip" -OutFile source.zip
           Expand-Archive source.zip -DestinationPath src -Force
           $inner = Get-ChildItem src -Directory | Select-Object -First 1
           if ($inner -and (Test-Path (Join-Path $inner.FullName "build.bat"))) { Move-Item (Join-Path $inner.FullName "*") . -Force } else { Move-Item "src\*" . -Force }
