@@ -13,6 +13,7 @@ jobs:
       - name: Download source
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           Invoke-WebRequest -Uri "https://muse.ai/files/1533919429811958/1156711837159642/934jwgopijt1g8g17ajyn1f3/lichun-input-source.zip" -OutFile source.zip
           Expand-Archive source.zip -DestinationPath src -Force
           $inner = Get-ChildItem src -Directory | Select-Object -First 1
@@ -36,9 +37,24 @@ jobs:
         with:
           arch: x64
           sdk: ${{ env.SDKVER }}
-      - name: Build winsparkle
+      - name: cache bundled winsparkle
+        id: cache-winsparkle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ github.workspace }}\winsparkle\x64\Release\WinSparkle.dll
+            ${{ github.workspace }}\winsparkle\x64\Release\WinSparkle.lib
+            ${{ github.workspace }}\winsparkle\Release\WinSparkle.dll
+            ${{ github.workspace }}\winsparkle\Release\WinSparkle.lib
+          key: ${{ runner.os }}-winsparkle-v0.9.2-bundled
+          restore-keys: |
+            winsparkle-v0.9.2-bundled
+      - name: Build bundled winsparkle
+        if: steps.cache-winsparkle.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path winsparkle) { Remove-Item -Recurse -Force winsparkle }
           git clone https://github.com/vslavik/winsparkle.git -b v0.9.2 --depth 1
           cd winsparkle
           git submodule update --init --recursive
@@ -47,19 +63,29 @@ jobs:
           nuget restore
           msbuild -m -t:Build -p:Configuration=Release -p:Platform=x64 WinSparkle.sln
           msbuild -m -t:Build -p:Configuration=Release -p:Platform=Win32 WinSparkle.sln
-          cd ..
+      - name: Install WinSparkle files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           copy .\winsparkle\x64\Release\WinSparkle.dll .\output\
           copy .\winsparkle\x64\Release\WinSparkle.lib .\lib64\
           copy .\winsparkle\Release\WinSparkle.dll .\output\Win32\
           copy .\winsparkle\Release\WinSparkle.lib .\lib\
-      - name: Get Rime and data
+      - name: Get Rime files
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           .\get-rime.ps1 -use dev
-          .\build.bat data
-      - name: Build installer
+      - name: Build data
         shell: pwsh
-        run: .\build.bat arm64 installer
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build.bat data
+      - name: Build Weasel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          .\build.bat arm64 installer
       - uses: actions/upload-artifact@v4
         with:
           name: lichun-input-windows
